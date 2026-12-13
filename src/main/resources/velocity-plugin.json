@@ -1,0 +1,13 @@
+{
+	"id": "admintools",
+	"name": "AdminTools",
+	"main": "com.windpvp.admin.AdminTools",
+	"version": "2.0.0",
+	"description": "Proxy-wide admin utilities, including vanish.",
+	"dependencies": [
+		{ "id": "packetevents", "optional": false }
+	],
+	"authors": [
+		"windcolor"
+	]
+}
