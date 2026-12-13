@@ -30,23 +30,22 @@ import org.slf4j.Logger;
 public final class AdminTools {
     private final ProxyServer proxy;
     private final Logger logger;
-    private final Path dataDirectory;
-    private VanishStore store;
-    private VanishManager vanish;
+    private final VanishStore store;
+    // Created here, not on ProxyInitializeEvent, so plugins initializing before this one
+    // can already call isVanished and addVanishListener.
+    private final VanishManager vanish;
 
     @Inject
     public AdminTools(ProxyServer proxy, Logger logger, @DataDirectory Path dataDirectory) {
         this.proxy = proxy;
         this.logger = logger;
-        this.dataDirectory = dataDirectory;
+        this.store = new VanishStore(dataDirectory, logger);
+        store.load();
+        this.vanish = new VanishManager(proxy, store, logger);
     }
 
     @Subscribe
     public void onInitialize(ProxyInitializeEvent event) {
-        store = new VanishStore(dataDirectory, logger);
-        store.load();
-        vanish = new VanishManager(proxy, store, logger);
-
         VanishPacketListener packets = new VanishPacketListener(proxy, vanish);
         vanish.setVisibilityHook(packets);
         PacketEvents.getAPI().getEventManager().registerListener(packets, PacketListenerPriority.HIGHEST);
@@ -59,14 +58,12 @@ public final class AdminTools {
 
     @Subscribe
     public void onShutdown(ProxyShutdownEvent event) {
-        if (store != null) {
-            store.close();
-        }
+        store.close();
     }
 
     /** Whether the player with this UUID is vanished, online or not. */
     public boolean isVanished(UUID uuid) {
-        return vanish != null && vanish.isVanished(uuid);
+        return vanish.isVanished(uuid);
     }
 
     /**
