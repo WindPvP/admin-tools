@@ -1,69 +1,91 @@
 package com.windpvp.admin.vanish;
-import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.command.Command;
-import org.bukkit.command.CommandExecutor;
-import org.bukkit.command.CommandSender;
-import org.bukkit.entity.Player;
 
-import com.windpvp.admin.AdminTools;
+import com.velocitypowered.api.command.CommandSource;
+import com.velocitypowered.api.command.SimpleCommand;
+import com.velocitypowered.api.proxy.Player;
+import com.velocitypowered.api.proxy.ProxyServer;
+import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 
-public class VanishCommand implements CommandExecutor {
+/** {@code /vanish [player]}, alias {@code /v}. Toggles yourself, an online player, or an offline one. */
+public final class VanishCommand implements SimpleCommand {
+    public static final String PERMISSION = "admintools.vanish";
 
-    private final AdminTools plugin;
+    private final ProxyServer proxy;
+    private final VanishManager vanish;
+    private final VanishStore store;
 
-    public VanishCommand(AdminTools plugin) {
-        this.plugin = plugin;
+    public VanishCommand(ProxyServer proxy, VanishManager vanish, VanishStore store) {
+        this.proxy = proxy;
+        this.vanish = vanish;
+        this.store = store;
     }
 
     @Override
-    public boolean onCommand(CommandSender sender, Command cmd, String label, String[] args) {
-        if (!sender.hasPermission("admintools.vanish")) {
-            sender.sendMessage("§cNo permission.");
-            return true;
-        }
+    public void execute(Invocation invocation) {
+        CommandSource source = invocation.source();
+        String[] args = invocation.arguments();
 
         if (args.length == 0) {
-            if (!(sender instanceof Player)) {
-                sender.sendMessage("Console must specify a player: /vanish <name>");
-                return true;
+            if (!(source instanceof Player self)) {
+                source.sendMessage(Component.text("Console must specify a player: /vanish <name>"));
+                return;
             }
-            Player self = (Player) sender;
-            if (plugin.isVanished(self)) {
-                plugin.unvanishPlayer(self);
-            } else {
-                plugin.vanishPlayer(self);
+            notifyTarget(self, vanish.toggle(self.getUniqueId(), self.getUsername()));
+            return;
+        }
+
+        Optional<Player> online = proxy.getPlayer(args[0]);
+        if (online.isPresent()) {
+            Player target = online.get();
+            boolean vanished = vanish.toggle(target.getUniqueId(), target.getUsername());
+            notifyTarget(target, vanished);
+            if (source != target) {
+                source.sendMessage(vanished
+                        ? Component.text("Vanished " + target.getUsername(), NamedTextColor.GREEN)
+                        : Component.text("Unvanished " + target.getUsername(), NamedTextColor.YELLOW));
             }
-            return true;
+            return;
         }
 
-        String targetName = args[0];
-        Player onlineTarget = Bukkit.getPlayerExact(targetName);
-        if (onlineTarget != null) {
-            if (plugin.isVanished(onlineTarget)) {
-                plugin.unvanishPlayer(onlineTarget);
-                sender.sendMessage("§eUnvanished " + onlineTarget.getName());
-            } else {
-                plugin.vanishPlayer(onlineTarget);
-                sender.sendMessage("§aVanished " + onlineTarget.getName());
-            }
-            return true;
+        Optional<UUID> offline = store.findPlayer(args[0]);
+        if (offline.isEmpty()) {
+            source.sendMessage(Component.text("Player not found.", NamedTextColor.RED));
+            return;
         }
+        String name = store.nameOf(offline.get());
+        boolean vanished = vanish.toggle(offline.get(), name);
+        source.sendMessage(vanished
+                ? Component.text("Vanished offline player " + name, NamedTextColor.GREEN)
+                : Component.text("Unvanished offline player " + name, NamedTextColor.YELLOW));
+    }
 
-        OfflinePlayer offlineTarget = Bukkit.getOfflinePlayer(targetName);
-        if (!offlineTarget.hasPlayedBefore()) {
-            sender.sendMessage("§cPlayer not found.");
-            return true;
+    @Override
+    public boolean hasPermission(Invocation invocation) {
+        return invocation.source().hasPermission(PERMISSION);
+    }
+
+    @Override
+    public List<String> suggest(Invocation invocation) {
+        String[] args = invocation.arguments();
+        if (args.length > 1) {
+            return List.of();
         }
+        String prefix = args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT);
+        return proxy.getAllPlayers().stream()
+                .map(Player::getUsername)
+                .filter(name -> name.toLowerCase(Locale.ROOT).startsWith(prefix))
+                .sorted(String.CASE_INSENSITIVE_ORDER)
+                .toList();
+    }
 
-        if (plugin.isVanished(offlineTarget.getUniqueId())) {
-            plugin.unvanishOfflinePlayer(offlineTarget.getUniqueId());
-            sender.sendMessage("§eUnvanished offline player " + offlineTarget.getName());
-        } else {
-            plugin.vanishOfflinePlayer(offlineTarget.getUniqueId());
-            sender.sendMessage("§aVanished offline player " + offlineTarget.getName());
-        }
-
-        return true;
+    private static void notifyTarget(Player target, boolean vanished) {
+        target.sendMessage(vanished
+                ? Component.text("You are now vanished.", NamedTextColor.GREEN)
+                : Component.text("You are no longer vanished.", NamedTextColor.YELLOW));
     }
 }
